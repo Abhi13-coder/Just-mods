@@ -1,0 +1,36 @@
+name: pack-model
+on:
+  workflow_dispatch:
+    inputs:
+      repo_id:
+        description: HF repo id
+        default: ibm-granite/granite-3.0-1b-a400m-base
+      tag:
+        description: Release tag
+        default: granite-1b-a400m
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO_ID: ${{ inputs.repo_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download
+        run: |
+          pip install -q huggingface_hub
+          python -c "import os; from huggingface_hub import snapshot_download as s; s(os.environ['REPO_ID'], local_dir='m', allow_patterns=['*.safetensors','*.json','*.txt','*.model'])"
+      - name: Split files over 2 GB
+        run: |
+          cd m
+          for f in $(find . -type f -size +1900M ! -path './.cache/*'); do
+            split -b 1900M -d "$f" "$f.part"
+            rm "$f"
+          done
+          ls -lh
+      - name: Release
+        run: |
+          gh release create "$TAG" $(find m -type f ! -path 'm/.cache/*') \
+            --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "$REPO_ID, split at 1900MiB"
